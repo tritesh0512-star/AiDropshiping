@@ -1,0 +1,7 @@
+{
+  "name": "Copy of DropAI Automator",
+  "description": "An AI-powered dropshipping platform that discovers trending products using Google Search, generates professional descriptions, creates unique product imagery, and automates listing to Shopify.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}
