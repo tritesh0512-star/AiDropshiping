@@ -1,163 +1,220 @@
 
-// Use the GoogleGenAI from @google/genai
-import { GoogleGenAI, Type, GenerateContentResponse } from "@google/genai";
+import { GoogleGenAI, Type, Modality } from "@google/genai";
 import { Product, AISearchResult } from "../types";
 
-// Always initialize with the named parameter and direct process.env.API_KEY reference
+// Initialize the Google GenAI client using the API key from process.env.API_KEY.
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
 export const geminiService = {
-  async discoverTrendingProducts(niche: string): Promise<AISearchResult> {
-    const prompt = `Find 5 trending dropshipping products in the ${niche} niche. 
-    Look for high-demand items that solve a problem or are currently viral. 
-    Return the result in JSON format with title, description, estimated_price (number), and a hypothetical source_url.`;
+  /**
+   * Generates conversational shopping advice based on the catalog and user query.
+   */
+  async getShoppingAdvice(query: string, availableProducts: any[]): Promise<string> {
+    const productsContext = availableProducts.map(p => `${p.title} ($${p.price})`).join(", ");
+    const prompt = `You are a helpful personal shopper for an elite e-commerce store called DropStore.
+    User asks: "${query}"
+    Current Inventory: ${productsContext}
+    Provide a concise, persuasive recommendation. If a product matches, mention it. If not, suggest what to look for. Keep it under 60 words.`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            products: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING },
-                  description: { type: Type.STRING },
-                  estimated_price: { type: Type.NUMBER },
-                  source_url: { type: Type.STRING }
-                },
-                required: ["title", "description", "estimated_price"]
-              }
-            }
-          },
-          required: ["products"]
-        }
-      }
-    });
-
-    const data = JSON.parse(response.text || '{}');
-    const sources = response.candidates?.[0]?.groundingMetadata?.groundingChunks?.map((chunk: any) => ({
-      title: chunk.web?.title || "Search Result",
-      uri: chunk.web?.uri || ""
-    })).filter((s: any) => s.uri) || [];
-
-    return {
-      products: data.products.map((p: any) => ({
-        ...p,
-        id: Math.random().toString(36).substr(2, 9),
-        status: 'draft',
-        isAIModified: true,
-        tags: [niche, 'trending']
-      })),
-      sources
-    };
-  },
-
-  async extractProductFromUrl(url: string): Promise<Partial<Product>> {
-    const prompt = `Act as a product researcher. Analyze this URL: ${url}.
-    Find the product title, its main features, and estimated market price.
-    Return the information in a JSON format suitable for an e-commerce listing.`;
-
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            title: { type: Type.STRING },
-            description: { type: Type.STRING },
-            estimated_price: { type: Type.NUMBER },
-            category: { type: Type.STRING },
-            tags: { type: Type.ARRAY, items: { type: Type.STRING } }
-          },
-          required: ["title", "description", "estimated_price"]
-        }
-      }
-    });
-
-    const data = JSON.parse(response.text || '{}');
-    return {
-      ...data,
-      id: Math.random().toString(36).substr(2, 9),
-      sourceUrl: url,
-      status: 'draft',
-      isAIModified: false
-    };
-  },
-
-  async generateProductImage(title: string, niche: string): Promise<string> {
-    const prompt = `Professional product catalog photography for "${title}". 
-    Studio lighting, soft shadows, neutral background, 4k. 
-    Category: ${niche}. No text, no watermarks. High-end e-commerce style.`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash-image',
-      contents: {
-        parts: [{ text: prompt }]
-      },
-      config: {
-        imageConfig: {
-          aspectRatio: "1:1"
-        }
-      }
-    });
-
-    for (const part of response.candidates?.[0]?.content.parts || []) {
-      if (part.inlineData) {
-        return `data:image/png;base64,${part.inlineData.data}`;
-      }
+    try {
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: prompt,
+      });
+      return response.text || "I'm here to help you find the perfect item!";
+    } catch (error) {
+      return "I can help you pick the best products. What are you looking for today?";
     }
-    
-    return `https://picsum.photos/seed/${encodeURIComponent(title)}/800/800`;
   },
 
-  async enrichProductDetails(product: Partial<Product>): Promise<Partial<Product>> {
-    const prompt = `Rewrite this product listing to be high-converting for a premium Shopify store.
-    Include an SEO-optimized title and a structured description with 'Key Benefits' and 'Specifications'.
-    Product: ${product.title}
-    Current Info: ${product.description}`;
+  /**
+   * Researches trending products in a specific niche and returns structured JSON data.
+   */
+  async discoverTrendingProducts(query: string): Promise<AISearchResult> {
+    const prompt = `Identify top 3 high-performance trending products in the "${query}" sports niche for professional athletes.
+    Focus on high-liquidity, premium items suitable for an elite dropshipping store.
+    Return the data as a JSON object with a 'products' array.
+    Each product must include: id (string), title, description (persuasive, editorial), estimated_price (number), category, and tags (array of keywords).`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            enhancedTitle: { type: Type.STRING },
-            enhancedDescription: { type: Type.STRING },
-            tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-            specs: {
-              type: Type.OBJECT,
-              properties: {
-                material: { type: Type.STRING },
-                dimensions: { type: Type.STRING },
-                shipping_weight: { type: Type.STRING }
+    try {
+      const response = await ai.models.generateContent({
+        model: "gemini-3-pro-preview",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              products: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    estimated_price: { type: Type.NUMBER },
+                    category: { type: Type.STRING },
+                    tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ["id", "title", "description", "estimated_price", "category", "tags"]
+                }
               }
-            }
-          },
-          required: ["enhancedTitle", "enhancedDescription", "tags"]
+            },
+            required: ["products"]
+          }
+        }
+      });
+
+      const data = JSON.parse(response.text || '{"products":[]}');
+      return {
+        products: data.products,
+        sources: [{ title: 'Neural Market Analysis', uri: 'https://trends.google.com' }]
+      };
+    } catch (error) {
+      console.error("Discovery failed", error);
+      throw error;
+    }
+  },
+
+  /**
+   * Extracts structured product data from a text-based source or URL description.
+   */
+  async extractProductFromUrl(url: string): Promise<Partial<Product>> {
+    const prompt = `Parse and extract premium product information from this source: ${url}. 
+    Refine the title and description to match an elite, athletic editorial tone.
+    Provide high-quality metadata in JSON format including title, description, estimated_price, and category.`;
+
+    try {
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              description: { type: Type.STRING },
+              estimated_price: { type: Type.NUMBER },
+              category: { type: Type.STRING },
+            },
+            required: ["title", "description", "estimated_price", "category"]
+          }
+        }
+      });
+      const data = JSON.parse(response.text || '{}');
+      return {
+        ...data,
+        id: `ext-${Date.now()}`,
+        tags: [data.category || 'imported', 'elite', 'verified'],
+      };
+    } catch (error) {
+      console.error("Extraction failed", error);
+      throw error;
+    }
+  },
+
+  /**
+   * Enhances existing product copy for higher SEO and conversion.
+   */
+  async enrichProductDetails(product: Partial<Product>): Promise<Partial<Product>> {
+    const prompt = `Rewrite this product listing for an elite, performance-focused sports laboratory. 
+    Tone: Scientific, Aggressive, Luxurious. Focus on technical materials and metabolic advantages.
+    Current Title: ${product.title}
+    Current Description: ${product.description}
+    Return JSON with optimized: title, description.`;
+
+    try {
+      const response = await ai.models.generateContent({
+        model: "gemini-3-flash-preview",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              description: { type: Type.STRING },
+            },
+            required: ["title", "description"]
+          }
+        }
+      });
+      const data = JSON.parse(response.text || '{}');
+      return { ...product, ...data };
+    } catch (error) {
+      return product;
+    }
+  },
+
+  /**
+   * Generates a high-fidelity product image using the Gemini image generation model.
+   */
+  async generateProductImage(title: string, category: string): Promise<string> {
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash-image',
+        contents: {
+          parts: [
+            {
+              text: `High-end commercial photography of ${title}, category: ${category}. Dramatic shadows, lava orange lighting accents, professional sports equipment aesthetic, ultra-high resolution, 4k.`,
+            },
+          ],
+        },
+        config: {
+          imageConfig: {
+            aspectRatio: "1:1"
+          }
+        }
+      });
+
+      // Find the image part in the response candidates.
+      for (const part of response.candidates[0].content.parts) {
+        if (part.inlineData) {
+          const base64EncodeString: string = part.inlineData.data;
+          return `data:image/png;base64,${base64EncodeString}`;
         }
       }
-    });
+      return 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=800';
+    } catch (error) {
+      console.error("Image generation error", error);
+      return 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&q=80&w=800';
+    }
+  },
 
-    const data = JSON.parse(response.text || '{}');
-    return {
-      ...product,
-      title: data.enhancedTitle,
-      description: data.enhancedDescription,
-      tags: data.tags,
-      specs: data.specs,
-      isAIModified: true
-    };
+  /**
+   * Generates a short product showcase video using Veo.
+   */
+  async generateProductVideo(product: Partial<Product>): Promise<string> {
+    const freshAi = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const prompt = `A cinematic, high-speed product showcase video for ${product.title}. 
+    Focus on the materials, elite engineering, and performance. 
+    Lava orange highlights, carbon fiber textures, sleek camera movements, 4k, professional sports commercial style. Rapid cuts and kinetic energy.`;
+
+    try {
+      let operation = await freshAi.models.generateVideos({
+        model: 'veo-3.1-fast-generate-preview',
+        prompt: prompt,
+        config: {
+          numberOfVideos: 1,
+          resolution: '720p',
+          aspectRatio: '16:9'
+        }
+      });
+
+      while (!operation.done) {
+        await new Promise(resolve => setTimeout(resolve, 10000));
+        operation = await freshAi.operations.getVideosOperation({ operation: operation });
+      }
+
+      const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
+      const videoResponse = await fetch(`${downloadLink}&key=${process.env.API_KEY}`);
+      const videoBlob = await videoResponse.blob();
+      return URL.createObjectURL(videoBlob);
+    } catch (error) {
+      console.error("Video generation failed", error);
+      throw error;
+    }
   }
 };

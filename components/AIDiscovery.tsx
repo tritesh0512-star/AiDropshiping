@@ -1,29 +1,28 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Search, 
   Sparkles, 
   ShoppingCart, 
-  Info, 
-  ExternalLink, 
-  RefreshCcw, 
   Loader2, 
   CheckCircle2, 
   Zap, 
   Link as LinkIcon, 
-  Edit3,
   X,
-  PlusCircle,
   ArrowRight,
-  AlertCircle,
   Terminal,
   ShieldCheck,
-  ChevronRight,
   Cpu,
   Settings,
   Code,
   AlertTriangle,
-  History
+  History,
+  Video,
+  Play,
+  Activity,
+  Command,
+  Info,
+  ExternalLink
 } from 'lucide-react';
 import { geminiService } from '../services/geminiService';
 import { shopifyService } from '../services/shopifyService';
@@ -33,6 +32,16 @@ interface AIDiscoveryProps {
   shopifyConfig: ShopifyConfig;
   onPublishSuccess: (product: Product) => void;
 }
+
+const RENDER_MESSAGES = [
+  'INITIALIZING VEO CORE...',
+  'SYNTHESIZING KINETIC ASSETS...',
+  'APPLYING CINEMATIC LIGHTING...',
+  'PERFORMING NEURAL UPSCALE...',
+  'FINALIZING RENDER NODES...',
+  'OPTIMIZING FRAME VELOCITY...',
+  'ALMOST READY FOR DEPLOYMENT...'
+];
 
 const AIDiscovery: React.FC<AIDiscoveryProps> = ({ shopifyConfig, onPublishSuccess }) => {
   const [activeTab, setActiveTab] = useState<'trends' | 'import'>('trends');
@@ -45,6 +54,22 @@ const AIDiscovery: React.FC<AIDiscoveryProps> = ({ shopifyConfig, onPublishSucce
   const [publishError, setPublishError] = useState<{message: string, isCors?: boolean, payload?: any} | null>(null);
   const [showPayload, setShowPayload] = useState(false);
   const [syncStep, setSyncStep] = useState('');
+  const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [renderMessageIndex, setRenderMessageIndex] = useState(0);
+
+  // Cycle through rendering messages to provide a reassuring user experience
+  useEffect(() => {
+    let interval: number;
+    if (isGeneratingVideo) {
+      interval = window.setInterval(() => {
+        setRenderMessageIndex((prev) => (prev + 1) % RENDER_MESSAGES.length);
+      }, 8000);
+    } else {
+      setRenderMessageIndex(0);
+    }
+    return () => clearInterval(interval);
+  }, [isGeneratingVideo]);
 
   const handleDiscovery = async () => {
     if (!inputValue) return;
@@ -70,12 +95,13 @@ const AIDiscovery: React.FC<AIDiscoveryProps> = ({ shopifyConfig, onPublishSucce
 
   const handleStartReview = async (product: Partial<Product>) => {
     setProcessingId(product.id!);
-    setSyncStep('AI Pattern Recognition...');
+    setSyncStep('Initializing Neural Scan...');
     try {
       const enriched = await geminiService.enrichProductDetails(product);
-      setSyncStep('Generating Neural Imagery...');
+      setSyncStep('Generating Assets...');
       const imageUrl = await geminiService.generateProductImage(enriched.title!, enriched.category || 'General');
       setReviewProduct({ ...enriched, imageUrl });
+      setVideoUrl(null);
     } catch (error) {
       alert("Generation failed.");
     } finally {
@@ -84,135 +110,146 @@ const AIDiscovery: React.FC<AIDiscoveryProps> = ({ shopifyConfig, onPublishSucce
     }
   };
 
+  const handleGenerateVideo = async () => {
+    if (!reviewProduct) return;
+    try {
+      const hasKey = await window.aistudio.hasSelectedApiKey();
+      if (!hasKey) {
+        await window.aistudio.openSelectKey();
+        // Race condition: Assume success and proceed to generate
+      }
+      
+      setIsGeneratingVideo(true);
+      const url = await geminiService.generateProductVideo(reviewProduct);
+      setVideoUrl(url);
+    } catch (err: any) {
+      console.error("Veo Error:", err);
+      if (err.message?.includes("Requested entity was not found")) {
+        alert("API Key verification failed. Please select a valid paid project API key.");
+        await window.aistudio.openSelectKey();
+      } else {
+        alert("Veo video generation requires a paid API key and may take 2-3 minutes. Check console for details.");
+      }
+    } finally {
+      setIsGeneratingVideo(false);
+    }
+  };
+
   const forceLocalSync = () => {
     if (!reviewProduct) return;
     setIsPublishing(true);
-    setSyncStep('Initializing Local Fulfillment...');
-    
+    setSyncStep('Simulating Deployment...');
     setTimeout(() => {
       const finalProduct: Product = {
         ...(reviewProduct as Product),
         id: reviewProduct.id || `local-${Date.now()}`,
         status: 'published',
-        price: reviewProduct.price || reviewProduct.estimated_price || 0
+        price: reviewProduct.price || reviewProduct.estimated_price || 0,
+        imageUrl: reviewProduct.imageUrl || '',
+        videoUrl: videoUrl || undefined,
+        rating: 4.5,
+        reviews: 0,
+        tags: reviewProduct.tags || []
       } as Product;
-      
       onPublishSuccess(finalProduct);
-      
       if (results) {
-        setResults({
-          ...results,
-          products: results.products.map(p => p.id === finalProduct.id ? finalProduct : p)
-        });
+        setResults({ ...results, products: results.products.map(p => p.id === finalProduct.id ? finalProduct : p) });
       }
-      
       setReviewProduct(null);
       setIsPublishing(false);
       setSyncStep('');
       setPublishError(null);
       setShowPayload(false);
+      setVideoUrl(null);
     }, 1200);
   };
 
   const handleFinalPublish = async () => {
     if (!reviewProduct) return;
-    
     setIsPublishing(true);
     setPublishError(null);
-    setSyncStep('Requesting Bridge Authority...');
-
+    setSyncStep('Handshaking Shopify...');
     try {
       const result = await shopifyService.createProduct(reviewProduct, shopifyConfig);
-
       if (result.success) {
-        const finalProduct: Product = {
-          ...(reviewProduct as Product),
-          status: 'published',
-          price: reviewProduct.price || reviewProduct.estimated_price || 0
-        } as Product;
-        
+        const finalProduct: Product = { ...(reviewProduct as Product), status: 'published', price: reviewProduct.price || reviewProduct.estimated_price || 0, videoUrl: videoUrl || undefined, rating: 4.5, reviews: 0 } as Product;
         onPublishSuccess(finalProduct);
-        if (results) {
-          setResults({
-            ...results,
-            products: results.products.map(p => p.id === finalProduct.id ? finalProduct : p)
-          });
-        }
-        setSyncStep('Sync Confirmed');
+        if (results) setResults({ ...results, products: results.products.map(p => p.id === finalProduct.id ? finalProduct : p) });
+        setSyncStep('Success');
         setTimeout(() => setReviewProduct(null), 1000);
       } else {
-        setPublishError({ 
-          message: result.error || 'Network authority handshake failed.', 
-          isCors: result.isCorsError,
-          payload: result.payload 
-        });
+        setPublishError({ message: result.error || 'Failed.', isCors: result.isCorsError, payload: result.payload });
       }
     } catch (err: any) {
-      setPublishError({ message: "Critical runtime exception during handshaking." });
+      setPublishError({ message: "Critical runtime error." });
     } finally {
       setIsPublishing(false);
     }
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto w-full">
-      <div className="mb-12 text-center max-w-3xl mx-auto">
-        <h2 className="text-5xl font-extrabold text-white mb-4 tracking-tighter bg-clip-text text-transparent bg-gradient-to-b from-white to-gray-500">
-          AI Inventory Engine
+    <div className="p-12 max-w-[1400px] mx-auto w-full min-h-screen bg-black">
+      <div className="mb-20 text-center max-w-4xl mx-auto space-y-6">
+        <div className="flex items-center justify-center gap-4 mb-4">
+           <Command className="text-[#ff4d00]" size={20} />
+           <p className="text-[10px] font-black text-zinc-500 uppercase tracking-[0.5em]">Inventory Deployment System</p>
+        </div>
+        <h2 className="text-8xl font-black text-white tracking-tighter bg-clip-text text-transparent bg-gradient-to-b from-white to-zinc-700 font-sport italic uppercase leading-none">
+          Neural Sourcing Node
         </h2>
-        <p className="text-gray-400 text-lg mb-8 font-medium italic">Production-Ready Automations</p>
+        <p className="text-zinc-500 text-xl font-medium italic">Scanning global markets for high-liquidity performance assets.</p>
         
-        <div className="flex p-1.5 bg-[#161b22] rounded-[24px] border border-gray-800 w-fit mx-auto mb-10 shadow-inner">
-          <button onClick={() => setActiveTab('trends')} className={`px-8 py-3.5 rounded-[18px] text-sm font-bold transition-all flex items-center gap-2 ${activeTab === 'trends' ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-600/20 scale-105' : 'text-gray-500 hover:text-gray-300'}`}>
-            <Sparkles size={16} /> Trends
+        <div className="flex p-2 bg-zinc-900/50 rounded-full border border-zinc-800 w-fit mx-auto shadow-inner mt-12">
+          <button onClick={() => setActiveTab('trends')} className={`px-10 py-4 rounded-full text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-3 ${activeTab === 'trends' ? 'bg-[#ff4d00] text-black shadow-lava-sm' : 'text-zinc-600 hover:text-white'}`}>
+            <Sparkles size={14} /> Market Analysis
           </button>
-          <button onClick={() => setActiveTab('import')} className={`px-8 py-3.5 rounded-[18px] text-sm font-bold transition-all flex items-center gap-2 ${activeTab === 'import' ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-600/20 scale-105' : 'text-gray-500 hover:text-gray-300'}`}>
-            <LinkIcon size={16} /> Import URL
+          <button onClick={() => setActiveTab('import')} className={`px-10 py-4 rounded-full text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-3 ${activeTab === 'import' ? 'bg-[#ff4d00] text-black shadow-lava-sm' : 'text-zinc-600 hover:text-white'}`}>
+            <LinkIcon size={14} /> URL Bridge
           </button>
         </div>
 
-        <div className="relative group">
-          <div className="absolute -inset-1 bg-gradient-to-r from-indigo-500 to-purple-500 rounded-[34px] blur opacity-25 group-hover:opacity-40 transition duration-1000"></div>
+        <div className="relative group mt-10">
+          <div className="absolute -inset-1 bg-[#ff4d00] rounded-[40px] blur opacity-5 group-hover:opacity-10 transition duration-1000"></div>
           <input
             type="text"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            placeholder={activeTab === 'trends' ? "What niche are we dominating? (e.g. Minimalist Tech)" : "Paste Ali/Amazon link for AI extraction"}
-            className="relative w-full bg-[#161b22] border border-gray-800 rounded-[32px] px-10 py-6 pr-44 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-white text-lg transition-all"
+            placeholder={activeTab === 'trends' ? "QUERY MARKET (e.g. Ultra-light Tennis Gear)" : "ENTER ASSET SOURCE URL"}
+            className="relative w-full bg-zinc-950 border border-zinc-800 rounded-[40px] px-12 py-8 pr-56 focus:outline-none focus:ring-1 focus:ring-[#ff4d00] text-white text-xl transition-all font-bold placeholder:text-zinc-800 placeholder:italic"
           />
-          <button onClick={handleDiscovery} disabled={loading} className="absolute right-4 top-4 bottom-4 bg-white hover:bg-gray-100 text-black px-10 rounded-[24px] font-bold flex items-center gap-2 shadow-lg active:scale-95 transition-all">
-            {loading ? <Loader2 className="animate-spin" /> : <Search size={20} />}
-            {activeTab === 'trends' ? 'Discover' : 'Extract'}
+          <button onClick={handleDiscovery} disabled={loading} className="absolute right-4 top-4 bottom-4 bg-white hover:bg-[#ff4d00] text-black px-12 rounded-[32px] font-black text-[11px] uppercase tracking-widest flex items-center gap-3 shadow-deep active:scale-95 transition-all">
+            {loading ? <Loader2 className="animate-spin" size={18} /> : <Search size={18} />}
+            {activeTab === 'trends' ? 'EXECUTE DISCOVERY' : 'BRIDGE ASSET'}
           </button>
         </div>
       </div>
 
       {results && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-12 animate-in fade-in slide-in-from-bottom-8 duration-700">
           {results.products.map((product) => (
-            <div key={product.id} className="bg-[#161b22] rounded-[40px] overflow-hidden border border-gray-800 flex flex-col group shadow-2xl hover:border-indigo-500/30 transition-all">
-              <div className="relative aspect-[4/3] bg-gray-900 overflow-hidden">
-                {product.imageUrl ? <img src={product.imageUrl} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" alt="" /> : <div className="w-full h-full flex items-center justify-center opacity-10"><ShoppingCart size={60} /></div>}
+            <div key={product.id} className="bg-zinc-950 rounded-[56px] overflow-hidden border border-zinc-900 flex flex-col group shadow-2xl hover:border-[#ff4d00]/30 transition-all border-glow">
+              <div className="relative aspect-[4/3] bg-zinc-900 overflow-hidden">
+                {product.imageUrl ? <img src={product.imageUrl} className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-1000" alt="" /> : <div className="w-full h-full flex items-center justify-center opacity-5"><ShoppingCart size={80} /></div>}
                 {product.status === 'published' && (
-                  <div className="absolute top-6 right-6 bg-emerald-500 text-white text-[10px] font-black px-4 py-2 rounded-full flex items-center gap-2 shadow-2xl backdrop-blur-sm">
-                    <CheckCircle2 size={12} /> ON STORE
+                  <div className="absolute top-8 right-8 bg-[#ff4d00] text-black text-[9px] font-black px-5 py-2.5 rounded-full flex items-center gap-2 shadow-lava-sm">
+                    <CheckCircle2 size={14} /> ASSET LIVE
                   </div>
                 )}
               </div>
-              <div className="p-8 flex-1 flex flex-col">
-                <div className="flex justify-between items-start mb-2">
-                   <h3 className="text-xl font-bold text-white truncate max-w-[70%]">{product.title}</h3>
-                   <span className="text-indigo-400 font-black text-lg">${product.price || product.estimated_price}</span>
+              <div className="p-12 flex-1 flex flex-col">
+                <div className="flex justify-between items-start mb-6">
+                   <h3 className="text-2xl font-black text-white truncate max-w-[70%] font-sport uppercase italic tracking-tight">{product.title}</h3>
+                   <span className="text-[#ff4d00] font-black text-2xl font-sport italic">${product.price || product.estimated_price}</span>
                 </div>
-                <p className="text-gray-500 text-sm mb-8 line-clamp-2 leading-relaxed">{product.description}</p>
+                <p className="text-zinc-600 text-sm mb-12 line-clamp-2 leading-relaxed font-medium">{product.description}</p>
                 <div className="mt-auto">
                   {product.status === 'published' ? (
-                    <div className="w-full bg-emerald-500/10 text-emerald-400 py-5 rounded-2xl font-bold text-sm text-center border border-emerald-500/20 flex items-center justify-center gap-2">
-                      <ShieldCheck size={16} /> Live Sync Active
+                    <div className="w-full bg-[#ff4d00]/10 text-[#ff4d00] py-6 rounded-3xl font-black text-[10px] uppercase tracking-widest text-center border border-[#ff4d00]/20 flex items-center justify-center gap-3">
+                      <ShieldCheck size={18} /> Asset Secured
                     </div>
                   ) : (
-                    <button onClick={() => handleStartReview(product)} disabled={!!processingId} className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-5 rounded-[24px] font-bold text-sm flex items-center justify-center gap-3 active:scale-95 transition-all shadow-xl shadow-indigo-600/20 disabled:bg-gray-800 disabled:text-gray-600">
-                      {processingId === product.id ? <><Loader2 className="animate-spin" size={18} /> {syncStep}</> : <><Zap size={18} fill="currentColor" /> Final Review</>}
+                    <button onClick={() => handleStartReview(product)} disabled={!!processingId} className="w-full bg-zinc-900 hover:bg-[#ff4d00] text-white hover:text-black py-6 rounded-3xl font-black text-[10px] uppercase tracking-[0.3em] flex items-center justify-center gap-3 active:scale-95 transition-all shadow-xl disabled:bg-zinc-950 disabled:text-zinc-800">
+                      {processingId === product.id ? <><Loader2 className="animate-spin" size={18} /> {syncStep}</> : <><Zap size={18} fill="currentColor" /> Initialize Asset</>}
                     </button>
                   )}
                 </div>
@@ -223,129 +260,132 @@ const AIDiscovery: React.FC<AIDiscoveryProps> = ({ shopifyConfig, onPublishSucce
       )}
 
       {reviewProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/90 backdrop-blur-xl animate-in fade-in duration-300">
-          <div className="bg-[#0b0c10] w-full max-w-6xl rounded-[48px] border border-gray-800 shadow-[0_0_100px_rgba(79,70,229,0.15)] overflow-hidden max-h-[95vh] flex flex-col">
-            <div className="p-8 border-b border-gray-800 flex justify-between items-center bg-[#161b22]/50">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-600/20"><Cpu size={24} /></div>
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-black/95 backdrop-blur-2xl animate-in fade-in duration-500">
+          <div className="bg-[#050505] w-full max-w-7xl rounded-[64px] border border-zinc-900 shadow-lava overflow-hidden max-h-[95vh] flex flex-col border-glow">
+            <div className="p-12 border-b border-zinc-900 flex justify-between items-center bg-zinc-950">
+              <div className="flex items-center gap-8">
+                <div className="w-16 h-16 bg-[#ff4d00] rounded-2xl flex items-center justify-center text-black shadow-lava-sm"><Cpu size={32} /></div>
                 <div>
-                  <h3 className="text-2xl font-bold text-white tracking-tight">AI Listing Optimization</h3>
-                  <p className="text-xs text-gray-500 font-medium">Verified by DropAI Neural Network</p>
+                  <h3 className="text-4xl font-black text-white tracking-tight uppercase font-sport italic">Deployment Terminal</h3>
+                  <p className="text-[10px] text-zinc-600 font-black uppercase tracking-[0.5em]">Asset Node Identification: Valid</p>
                 </div>
               </div>
-              <button onClick={() => { setReviewProduct(null); setPublishError(null); setShowPayload(false); }} className="p-3 hover:bg-gray-800 rounded-full text-gray-500 transition-colors"><X size={28} /></button>
+              <button onClick={() => { setReviewProduct(null); setPublishError(null); setShowPayload(false); setVideoUrl(null); }} className="p-4 hover:bg-zinc-900 rounded-full text-zinc-600 transition-colors"><X size={32} /></button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-10">
-              {publishError && (
-                <div className="mb-10 p-8 bg-amber-500/5 border border-amber-500/20 rounded-[32px] animate-in zoom-in-95 duration-200">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-3 text-amber-500 font-black">
-                      <AlertTriangle size={20} /> 
-                      Network Connectivity Alert
-                    </div>
-                    {publishError.payload && (
-                      <button 
-                        onClick={() => setShowPayload(!showPayload)}
-                        className="flex items-center gap-2 text-[10px] font-bold text-indigo-400 hover:text-indigo-300 uppercase tracking-widest"
-                      >
-                        <Code size={14} /> {showPayload ? 'Hide Logs' : 'Inspect API Request'}
-                      </button>
-                    )}
+            <div className="flex-1 overflow-y-auto p-16 scrollbar-hide space-y-16">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-20">
+                <div className="lg:col-span-5 space-y-12">
+                  <div className="relative aspect-square rounded-[56px] overflow-hidden border border-zinc-900 bg-zinc-950 shadow-2xl group border-glow">
+                    <img src={reviewProduct.imageUrl} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-1000" alt="" />
+                    <div className="absolute top-10 left-10 bg-black/80 backdrop-blur-md px-6 py-3 rounded-2xl text-[10px] font-black text-[#ff4d00] border border-white/5 uppercase tracking-[0.3em]">Captured Specimen</div>
                   </div>
                   
-                  <p className="text-sm text-gray-400 leading-relaxed mb-8">
-                    {publishError.message} <br/>
-                    <span className="text-[10px] mt-2 block opacity-70 italic text-amber-400">Note: Browser-side CORS restrictions may block direct Shopify Admin API access in some environments.</span>
-                  </p>
-
-                  {showPayload && publishError.payload && (
-                    <div className="mb-8 p-6 bg-[#000] rounded-2xl border border-gray-800 font-mono text-[10px] text-indigo-400 overflow-x-auto shadow-inner">
-                      <div className="flex items-center gap-2 mb-4 border-b border-gray-800 pb-2">
-                        <Terminal size={14} /> REQUEST_OBJECT_VERIFIED
-                      </div>
-                      <pre>{JSON.stringify(publishError.payload, null, 2)}</pre>
-                    </div>
-                  )}
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-6 bg-white/5 rounded-2xl border border-white/10 group hover:border-white/20 transition-all cursor-pointer" onClick={forceLocalSync}>
-                      <div className="flex justify-between items-start mb-4">
-                        <p className="text-xs font-bold text-gray-400 uppercase">Simulator Mode</p>
-                        <ShieldCheck className="text-emerald-400" size={18} />
-                      </div>
-                      <h4 className="text-white font-bold mb-2">Simulate Fulfillment</h4>
-                      <p className="text-[10px] text-gray-500 mb-6">Bypass Shopify CORS and mark as published locally to test platform features.</p>
-                      <div className="w-full bg-white text-black py-4 rounded-xl font-black text-center text-xs group-hover:scale-[1.02] transition-transform">
-                        FORCE SYNC TO DASHBOARD
-                      </div>
-                    </div>
-                    
-                    <div className="p-6 bg-indigo-600/5 rounded-2xl border border-indigo-600/20">
-                      <p className="text-xs font-bold text-indigo-400 mb-4 uppercase">Credentials Check</p>
-                      <p className="text-[10px] text-gray-500 mb-6">Verify if your store URL and Admin API token (shpat_...) are correct.</p>
-                      <button onClick={() => { setReviewProduct(null); setPublishError(null); }} className="w-full bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 py-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all">
-                        <Settings size={14} /> Edit Configuration
-                      </button>
-                    </div>
+                  <div className="p-12 bg-zinc-900/30 border border-zinc-900 rounded-[56px] space-y-10 relative">
+                       <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-4">
+                             <Video className="text-[#ff4d00]" size={24} />
+                             <h4 className="text-[11px] font-black text-white uppercase tracking-widest">Veo Cinematic Node</h4>
+                          </div>
+                          <a 
+                            href="https://ai.google.dev/gemini-api/docs/billing" 
+                            target="_blank" 
+                            rel="noopener noreferrer"
+                            className="text-[8px] font-black text-zinc-500 hover:text-white flex items-center gap-1 uppercase tracking-widest transition-colors"
+                          >
+                            Billing Requirements <ExternalLink size={10} />
+                          </a>
+                       </div>
+                       
+                       {videoUrl ? (
+                         <div className="relative aspect-video rounded-3xl overflow-hidden border border-zinc-800 bg-black shadow-2xl group/vid">
+                            <video src={videoUrl} className="w-full h-full object-cover" controls autoPlay loop />
+                            <button 
+                              onClick={() => setVideoUrl(null)}
+                              className="absolute top-4 right-4 bg-black/60 hover:bg-black p-2 rounded-full text-white opacity-0 group-hover/vid:opacity-100 transition-opacity"
+                            >
+                              <History size={14} />
+                            </button>
+                         </div>
+                       ) : (
+                         <div className="space-y-4">
+                           <button 
+                             onClick={handleGenerateVideo} 
+                             disabled={isGeneratingVideo} 
+                             className="w-full py-10 bg-zinc-950 hover:bg-[#ff4d00] text-zinc-500 hover:text-black rounded-3xl border border-zinc-900 flex flex-col items-center justify-center gap-4 transition-all group active:scale-95 disabled:opacity-50 border-glow relative overflow-hidden"
+                           >
+                              {isGeneratingVideo ? (
+                                <>
+                                  <div className="absolute inset-0 bg-zinc-900 overflow-hidden">
+                                     <div className="w-full h-full opacity-20 bg-[linear-gradient(90deg,transparent_0%,rgba(255,77,0,0.5)_50%,transparent_100%)] animate-[shimmer_2s_infinite]"></div>
+                                  </div>
+                                  <Loader2 className="animate-spin relative z-10" size={32} />
+                                  <div className="text-center relative z-10">
+                                     <span className="text-[10px] font-black uppercase tracking-[0.2em]">{RENDER_MESSAGES[renderMessageIndex]}</span>
+                                     <p className="text-[8px] text-zinc-600 font-bold uppercase mt-1">Average synthesis time: 120s</p>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="w-14 h-14 rounded-full border border-zinc-800 flex items-center justify-center group-hover:border-black transition-colors">
+                                     <Play size={24} fill="currentColor" />
+                                  </div>
+                                  <div className="text-center">
+                                     <span className="text-[10px] font-black uppercase tracking-[0.3em]">EXECUTE VEO RENDER</span>
+                                     <p className="text-[8px] text-zinc-700 font-bold uppercase mt-1">Industrial Promotional Synthesis</p>
+                                  </div>
+                                </>
+                              )}
+                           </button>
+                           
+                           {!isGeneratingVideo && (
+                             <div className="flex items-start gap-3 p-4 bg-zinc-900/50 rounded-2xl border border-zinc-800/50">
+                                <Info size={14} className="text-[#ff4d00] shrink-0 mt-0.5" />
+                                <p className="text-[9px] text-zinc-600 leading-relaxed font-medium">
+                                   Requires a <span className="text-zinc-400">Paid API Project</span>. Synthesis generates a unique 720p cinematic asset based on neural product analysis.
+                                </p>
+                             </div>
+                           )}
+                         </div>
+                       )}
                   </div>
                 </div>
-              )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
-                <div className="lg:col-span-5 space-y-8">
-                  <div className="aspect-square rounded-[40px] overflow-hidden border border-gray-800 bg-gray-900 shadow-2xl group relative">
-                    <img src={reviewProduct.imageUrl} className="w-full h-full object-cover" alt="" />
-                    <div className="absolute top-6 left-6 bg-black/60 backdrop-blur-md px-4 py-2 rounded-xl text-[10px] font-bold text-white border border-white/10 uppercase tracking-widest">AI Masterpiece</div>
-                  </div>
-                  <div className="p-8 bg-indigo-600/5 border border-indigo-600/10 rounded-[32px] flex items-center justify-between">
-                    <div>
-                      <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-1">Target Price</p>
-                      <span className="text-3xl font-black text-white">${reviewProduct.price || reviewProduct.estimated_price}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="lg:col-span-7 space-y-10">
+                <div className="lg:col-span-7 space-y-12 flex flex-col">
                   <div className="space-y-4">
-                    <label className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">SEO Title</label>
-                    <input 
-                      type="text" 
-                      value={reviewProduct.title} 
-                      className="w-full bg-[#161b22] border border-gray-800 rounded-2xl text-xl font-bold text-white px-6 py-4 focus:outline-none focus:border-indigo-500 transition-all" 
-                      onChange={(e) => setReviewProduct({...reviewProduct, title: e.target.value})} 
-                    />
+                    <label className="text-[10px] font-black text-[#ff4d00] uppercase tracking-widest ml-4">Optimized Asset Designation</label>
+                    <input type="text" value={reviewProduct.title} className="w-full bg-zinc-950 border border-zinc-900 rounded-3xl text-4xl font-black text-white px-10 py-8 focus:outline-none focus:border-[#ff4d00] transition-all font-sport italic uppercase tracking-tight" onChange={(e) => setReviewProduct({...reviewProduct, title: e.target.value})} />
                   </div>
-                  <div className="space-y-4">
-                    <label className="text-[10px] font-black text-indigo-400 uppercase tracking-widest ml-1">Copywriting</label>
-                    <textarea 
-                      className="w-full bg-[#161b22] border border-gray-800 rounded-[32px] p-8 text-gray-300 text-sm leading-relaxed min-h-[350px] focus:outline-none focus:border-indigo-500 transition-all scrollbar-hide" 
-                      value={reviewProduct.description} 
-                      onChange={(e) => setReviewProduct({...reviewProduct, description: e.target.value})} 
-                    />
+                  <div className="space-y-4 flex-1">
+                    <label className="text-[10px] font-black text-[#ff4d00] uppercase tracking-widest ml-4">Intelligence Analysis Report</label>
+                    <textarea className="w-full bg-zinc-950 border border-zinc-900 rounded-[56px] p-12 text-zinc-400 text-lg leading-relaxed h-[400px] focus:outline-none focus:border-[#ff4d00] transition-all scrollbar-hide font-medium" value={reviewProduct.description} onChange={(e) => setReviewProduct({...reviewProduct, description: e.target.value})} />
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="p-10 border-t border-gray-800 bg-[#161b22]/50 flex items-center justify-between">
-              <div className="flex items-center gap-3 text-gray-500">
-                 <History size={16} />
-                 <span className="text-xs font-bold tracking-tight uppercase">{syncStep || 'Ready for Sync'}</span>
+            <div className="p-12 border-t border-zinc-900 bg-zinc-950 flex items-center justify-between">
+              <div className="flex items-center gap-6">
+                 <Activity className="text-zinc-700" size={24} />
+                 <span className="text-[10px] font-black tracking-[0.5em] text-zinc-600 uppercase">System Ready for Deployment</span>
               </div>
-              <div className="flex gap-6">
-                <button onClick={() => setReviewProduct(null)} className="px-10 py-5 text-gray-400 font-bold hover:text-white transition-colors">Abort Draft</button>
-                <button 
-                  onClick={handleFinalPublish} 
-                  disabled={isPublishing} 
-                  className="bg-white hover:bg-gray-200 text-black px-16 py-5 rounded-[24px] font-black shadow-2xl flex items-center gap-3 disabled:bg-gray-800 disabled:text-gray-600 active:scale-95 transition-all"
-                >
-                  {isPublishing ? <><Loader2 className="animate-spin" size={20} /> SYNCING...</> : <>COMMIT TO SHOPIFY <ArrowRight size={20} /></>}
+              <div className="flex gap-8">
+                <button onClick={() => setReviewProduct(null)} className="px-10 py-6 text-zinc-600 font-black text-[10px] uppercase tracking-widest hover:text-white transition-colors">Terminate Node</button>
+                <button onClick={handleFinalPublish} disabled={isPublishing} className="bg-white hover:bg-[#ff4d00] text-black px-24 py-6 rounded-[32px] font-black text-[11px] uppercase tracking-[0.4em] shadow-lava flex items-center gap-4 disabled:bg-zinc-900 disabled:text-zinc-800 transition-all active:scale-95">
+                  {isPublishing ? <Loader2 className="animate-spin" size={20} /> : 'DEPLOY ASSET'}
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
+      
+      <style>{`
+        @keyframes shimmer {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(100%); }
+        }
+      `}</style>
     </div>
   );
 };

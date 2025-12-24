@@ -4,31 +4,44 @@ export interface Product {
   title: string;
   description: string;
   price: number;
-  costPrice: number;
+  estimated_price?: number;
   category: string;
   imageUrl: string;
-  sourceUrl: string;
-  status: 'draft' | 'ready' | 'published' | 'archived';
+  videoUrl?: string;
   tags: string[];
-  specs: Record<string, string>;
-  isAIModified: boolean;
-  // Temporary storage for AI-estimated price before user confirmation
-  estimated_price?: number;
+  sizes?: string[];
+  rating: number;
+  reviews: number;
+  status?: 'published' | 'draft';
+}
+
+export interface CartItem extends Product {
+  quantity: number;
+  selectedSize?: string;
+}
+
+export interface Order {
+  id: string;
+  date: string;
+  items: CartItem[];
+  total: number;
+  status: 'processing' | 'shipped' | 'delivered';
+  customer: {
+    name: string;
+    email: string;
+    address: string;
+  };
+}
+
+export interface AISearchResult {
+  products: Partial<Product>[];
+  sources: { title: string; uri: string }[];
 }
 
 export interface ShopifyConfig {
   storeUrl: string;
   accessToken: string;
   isConnected: boolean;
-  useProxy?: boolean;
 }
 
-export interface GroundingSource {
-  title: string;
-  uri: string;
-}
-
-export interface AISearchResult {
-  products: Partial<Product>[];
-  sources: GroundingSource[];
-}
+export type StoreView = 'home' | 'product' | 'cart' | 'checkout' | 'account' | 'success';
